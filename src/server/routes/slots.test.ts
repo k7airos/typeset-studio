@@ -145,14 +145,18 @@ describe("Storage and authentication regressions", () => {
   });
 
   it("serves uploaded files from the configured data directory", async () => {
+    const { createCanvas } = await import("@napi-rs/canvas");
+    const pngBytes = createCanvas(4, 4).toBuffer("image/png");
     const data = new FormData();
-    data.append("file", new File(["uploaded-image-bytes"], "test.png", { type: "image/png" }));
+    data.append("file", new File([new Uint8Array(pngBytes)], "test.png", { type: "image/png" }));
     const response = await app.request("/api/upload", { method: "POST", headers: { "x-admin-key": adminKey }, body: data });
     expect(response.status).toBe(200);
     const uploaded = await response.json();
     const fetched = await app.request(uploaded.url);
     expect(fetched.status).toBe(200);
-    expect(await fetched.text()).toBe("uploaded-image-bytes");
+    expect(fetched.headers.get("content-security-policy")).toBe("default-src 'none'; sandbox");
+    expect(fetched.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(Buffer.from(await fetched.arrayBuffer()).equals(pngBytes)).toBe(true);
   });
 });
 
@@ -161,7 +165,7 @@ describe("Fixed asset rendering API", () => {
     const { getDefaultConfig } = await import("../../core/engine");
     const id = "fixed_asset_api_test";
     const template = { ...getDefaultConfig(), id, images: [
-      { id: "bg", src: "/missing-background.png", alt: "", isAbsolute: true, templateAssetKey: "background", zIndex: 0 },
+      { id: "bg", src: "/uploads/missing-background.png", alt: "", isAbsolute: true, templateAssetKey: "background", zIndex: 0 },
     ] };
     try {
       expect((await app.request("/api/templates", { method: "POST", headers: authHeaders, body: JSON.stringify(template) })).status).toBe(200);

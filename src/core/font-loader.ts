@@ -1,7 +1,7 @@
 import { clearCache } from "@chenglou/pretext";
 import { createRequire } from "node:module";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { basename, extname, join, resolve } from "node:path";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { basename, extname, join, resolve, sep } from "node:path";
 
 export interface LocalFontInfo {
   family: string;
@@ -112,6 +112,13 @@ export function scanLocalFonts(options?: { refresh?: boolean; cwd?: string }): L
   for (const dir of searchDirs) {
     if (!existsSync(dir)) continue;
 
+    let realDir: string;
+    try {
+      realDir = realpathSync(dir);
+    } catch {
+      continue;
+    }
+
     let manifest: Record<string, { label?: string; family?: string }> = {};
     const manifestPath = join(dir, "fonts.json");
     if (existsSync(manifestPath)) {
@@ -135,9 +142,12 @@ export function scanLocalFonts(options?: { refresh?: boolean; cwd?: string }): L
       if (!SUPPORTED_EXTS.has(ext)) continue;
 
       const fullPath = resolve(dir, filename);
+      let realFullPath: string;
       let fileStat;
       try {
-        fileStat = statSync(fullPath);
+        realFullPath = realpathSync(fullPath);
+        if (!realFullPath.startsWith(realDir + sep)) continue;
+        fileStat = statSync(realFullPath);
         if (!fileStat.isFile()) continue;
       } catch {
         continue;
@@ -149,7 +159,7 @@ export function scanLocalFonts(options?: { refresh?: boolean; cwd?: string }): L
       const customMeta = manifest[filename] || manifest[rawBase] || {};
 
       // Resolve font family name (manifest > OpenType header > filename)
-      const parsedFamily = ext === ".ttf" || ext === ".otf" ? readFontFamilyName(fullPath) : null;
+      const parsedFamily = ext === ".ttf" || ext === ".otf" ? readFontFamilyName(realFullPath) : null;
       const family = customMeta.family || parsedFamily || rawBase;
 
       const label = customMeta.label || `${family} (本地字体)`;
@@ -159,7 +169,7 @@ export function scanLocalFonts(options?: { refresh?: boolean; cwd?: string }): L
           family,
           label,
           filename,
-          path: fullPath,
+          path: realFullPath,
           url: `/fonts/${encodeURIComponent(filename)}`,
           format: FORMAT_MAP[ext] || "truetype",
           fileSizeBytes: fileStat.size,

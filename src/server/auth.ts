@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from "fs";
 import { resolve } from "path";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { Context, Next } from "hono";
 
 const ENV_PATH = resolve(process.cwd(), ".env");
@@ -43,18 +43,27 @@ export function getOrGenerateAdminKey(): string {
   return newKey;
 }
 
+/**
+ * Constant-time admin key comparison via SHA-256 digests + crypto.timingSafeEqual.
+ */
+export function verifyAdminKey(provided: unknown, expected: string = getOrGenerateAdminKey()): boolean {
+  if (typeof provided !== "string" || !provided || !expected) return false;
+  const providedHash = createHash("sha256").update(provided, "utf8").digest();
+  const expectedHash = createHash("sha256").update(expected, "utf8").digest();
+  return timingSafeEqual(providedHash, expectedHash);
+}
+
 export async function authMiddleware(c: Context, next: Next) {
   const adminKey = getOrGenerateAdminKey();
 
-  // Extract key from header, query, or Bearer auth
+  // Extract key from header or Bearer auth only (no ?key= query parameter)
   const headerKey = c.req.header("x-admin-key");
   const authHeader = c.req.header("authorization");
   const bearerKey = authHeader?.startsWith("Bearer ") ? authHeader.slice(7) : null;
-  const queryKey = c.req.query("key");
 
-  const providedKey = headerKey || bearerKey || queryKey;
+  const providedKey = headerKey || bearerKey;
 
-  if (!providedKey || providedKey !== adminKey) {
+  if (!verifyAdminKey(providedKey, adminKey)) {
     return c.json(
       {
         ok: false,

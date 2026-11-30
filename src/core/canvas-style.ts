@@ -1,4 +1,31 @@
-import type { CanvasBorder, CanvasFill, CanvasPattern, CanvasSpec, CanvasStyle } from "./types";
+import type { CanvasBorder, CanvasFill, CanvasPattern, CanvasSpec, CanvasStyle, TypesetConfig } from "./types";
+
+/**
+ * Resolves the effective canvas style by merging explicit `canvasStyle`
+ * with `coverTheme` fallbacks (`background.fill` and `decoration`).
+ */
+export function resolveEffectiveCanvasStyle(
+  config: Pick<TypesetConfig, "canvasStyle" | "coverTheme">,
+): CanvasStyle {
+  const fill = config.canvasStyle?.fill ?? config.coverTheme?.background.fill;
+  const decoration = config.coverTheme?.decoration;
+  const pattern: CanvasPattern | undefined =
+    config.canvasStyle?.pattern ??
+    (decoration && decoration.pattern !== "none"
+      ? {
+          pattern: decoration.pattern,
+          color: decoration.color,
+          opacity: decoration.opacity,
+          size: decoration.size,
+        }
+      : undefined);
+  const border = config.canvasStyle?.border;
+  return {
+    ...(fill ? { fill } : {}),
+    ...(pattern ? { pattern } : {}),
+    ...(border ? { border } : {}),
+  };
+}
 
 export const DEFAULT_PATTERN: CanvasPattern = { pattern: "none", color: "#527561", opacity: 0.12, size: 56 };
 export const DEFAULT_BORDER: CanvasBorder = { style: "none", color: "#527561", endColor: "#d7ad72", width: 3, inset: 32, radius: 24, opacity: 0.8 };

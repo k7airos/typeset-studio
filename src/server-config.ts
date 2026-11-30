@@ -13,5 +13,10 @@ export function resolveArticleCoverConfig(input: ImageRenderInput) {
 
 export { BUILTIN_PRESETS } from "./core/presets";
 
-export { validateTypesetTemplateConfig } from "./core/validate-config";
+export {
+  validateTypesetTemplateConfig,
+  lintTypesetTemplateConfig,
+  type TemplateAssetPolicy,
+  type ValidateTemplateOptions,
+} from "./core/validate-config";
 export { resolveHostTemplateConfig, updateHostTemplateConfig, changeHostTemplateSlot } from "./core/host-template";

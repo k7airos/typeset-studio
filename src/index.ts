@@ -8,6 +8,9 @@ export {
   drawPageToContext,
   resolveCanvasFont,
   resolveCanvasFontFamily,
+  safeLoadImage,
+  createSafeLoadImage,
+  type RenderImageOptions,
 } from "./core/canvas-renderer";
 export {
   scanLocalFonts,
@@ -16,6 +19,7 @@ export {
   type LocalFontInfo,
 } from "./core/font-loader";
 export { applyTemplateImages, validateTemplateAssets } from "./core/template";
+export { resolveEffectiveCanvasStyle } from "./core/canvas-style";
 
 export {
   typesetStudioAdapter,
@@ -53,4 +57,21 @@ export type {
   TypesetResult,
 } from "./core/types";
 
-export { validateTypesetTemplateConfig } from "./core/validate-config";
+export {
+  validateTypesetTemplateConfig,
+  lintTypesetTemplateConfig,
+  type TemplateAssetPolicy,
+  type ValidateTemplateOptions,
+} from "./core/validate-config";
+export {
+  listTemplates,
+  getTemplate,
+  findTemplate,
+  saveTemplate,
+  deleteTemplate,
+  getSlotDefault,
+  getSlotDefaults,
+  setSlotDefault,
+  VALID_TEMPLATE_SLOTS,
+  BUILTIN_SLOT_DEFAULTS,
+} from "./core/template-store";

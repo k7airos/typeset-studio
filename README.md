@@ -14,7 +14,7 @@
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square" alt="MIT License"></a>
 </p>
 
-[功能特性](#-特性亮点) • [运行环境](#-运行环境与依赖要求) • [快速开始](#-快速开始) • [Pipeline 插件集成](#-zzhub-pipeline-流水线插件接入) • [API 规范](#-api-规范与无头渲染) • [架构设计](#-架构设计与目录组织)
+[功能特性](#-特性亮点) • [运行环境](#-运行环境与依赖要求) • [快速开始](#-快速开始) • [Agent CLI](#-agent-cli-无头工作流) • [Pipeline 插件集成](#-zzhub-pipeline-流水线插件接入) • [API 规范](#-api-规范与无头渲染) • [架构设计](#-架构设计与目录组织)
 
 ---
 
@@ -169,6 +169,37 @@ bun run dev:all
 
 ---
 
+## 🤖 Agent CLI 无头工作流
+
+无需启动 HTTP 服务或浏览器，AI Agent 与脚本可直接通过 `typeset` CLI（源码目录内等价为 `bun run src/cli.ts`）完成模板探查、生成、校验、无头出图与槽位绑定。完整字段契约与双裁切安全区见 [模板 Schema 文档](./docs/template-schema.md)。
+
+```bash
+# 1. 探查画布规格、槽位、16 套内置预设与本机可用字体
+typeset inspect --json
+
+# 2. 生成模板脚手架
+typeset init --out ./my-cover.json \
+  --preset tpl_wechat_cover_editorial \
+  --slot article_cover --aspect-ratio wechat-cover-2.35 \
+  --id tpl_my_cover --name "专栏双裁切封面"
+
+# 3. 校验配置（支持 uploads-relative / host-uuid / none）
+typeset validate --file ./my-cover.json --asset-policy none
+
+# 4. 无头原生 Canvas 渲染（wechat-cover-2.35 加 --crop-guides 同步输出双裁切预览图）
+typeset render --template ./my-cover.json \
+  --text "# 纯算法排版实战\n确定性无头出图" \
+  --highlights "算法,确定性" \
+  --out-dir ./out --crop-guides
+
+# 5. 保存至模板库并绑定账号槽位
+typeset templates list --data-dir ./data
+typeset templates save --file ./my-cover.json --data-dir ./data --asset-policy none
+typeset templates set-slot --slot article_cover --template tpl_my_cover --account default --data-dir ./data
+```
+
+---
+
 ## 🔌 `zzhub-pipeline` 流水线插件接入
 
 Typeset Studio 专为现代发布管线（如 `zzhub-pipeline`）设计，可直接作为 `imageRenderer` 插件无缝替换原有的 Chrome 截屏机制。
@@ -228,7 +259,7 @@ zzp render --state ./workflow-state.json
 ### 1. 服务健康检查 (`GET /api/health`)
 ```bash
 curl http://localhost:4890/api/health
-# {"status":"ok","name":"Typeset Studio Server","version":"0.2.6"}
+# {"status":"ok","name":"Typeset Studio Server","version":"0.4.1"}
 ```
 
 ### 2. 槽位解析与排版 (`POST /api/render`)
@@ -417,7 +448,7 @@ templateImageOverrides: {
 },
 ```
 
-对应的 Pipeline 命令（当前 npm 0.19.0 已支持）：
+对应的 Pipeline 命令（当前 `@akairos/pipeline` 0.24.1 已支持）：
 
 ```bash
 zzp render --state /absolute/path/workflow-state.json \
@@ -439,7 +470,7 @@ zzp render --state /absolute/path/workflow-state.json \
 
 模板只保存文件或 URL 引用，不嵌入、不自动打包迁移。`/uploads/...` 由实际渲染方的 `TYPESET_DATA_DIR` 解析，本地插件和编辑器应使用同一目录；远程模式使用服务端目录。模板中的绝对路径必须在渲染机器存在，HTTP URL 必须可访问。远程调用会传输任务替换中本地文件的字节，但不会复制原模板素材。缺失固定素材、未知替换标识或重复标识会明确报错，终止出图。
 
-固定素材和模板优先渲染从 `@akairos/typeset-studio@0.2.5` 起提供，Pipeline 0.19.0 固定依赖 0.2.6。正式 Pipeline 使用 npm 入口；本地源码入口仅用于联调。运行时模板和上传图片不打进 npm 包，应通过 Pipeline 的 `typeset-assets-sync` 打包，或自行同步目录与素材；说明见 [运行时配置指南](https://github.com/k7airos/zzhub-pipeline/blob/main/docs/visual-studio-and-config-sync.md)。
+固定素材和模板优先渲染从 `@akairos/typeset-studio@0.2.5` 起提供；当前包版本 `0.4.1`，与 `@akairos/pipeline` 0.24.1 配套使用。正式 Pipeline 使用 npm 入口；本地源码入口仅用于联调。运行时模板和上传图片不打进 npm 包，应通过 Pipeline 的 `typeset-assets-sync` 打包，或自行同步目录与素材；说明见 [运行时配置指南](https://github.com/k7airos/zzhub-pipeline/blob/main/docs/visual-studio-and-config-sync.md)。
 
 ### 宿主受控模板编辑器
 

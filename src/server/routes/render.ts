@@ -1,10 +1,56 @@
 import { Hono } from "hono";
 import { runTypeset } from "../../core/engine";
-import { renderPageToPng, renderTypesetResultToPngs } from "../../core/canvas-renderer";
+import { renderPageToPng, renderTypesetResultToPngs, type RenderImageOptions } from "../../core/canvas-renderer";
+import { resolveDataDir } from "../../core/data-dir";
+import { isSafeUploadSrc, RASTER_DATA_URL_RE } from "../../core/image-magic";
 import { TemplateSlot, TypesetResult } from "../../core/types";
 import { ARTICLE_COVER_FONT } from "../../core/article-cover";
 import { registerArticleCoverFont } from "../../server-font";
 import { resolveTypesetRenderConfig, type TypesetConfigRequest } from "../config-resolver";
+
+const SERVER_IMAGE_OPTIONS: RenderImageOptions = {
+  allowRemote: false,
+  allowedAssetDirs: [],
+};
+
+function isTrustedServerImageSrc(src: unknown, dataDir: string): boolean {
+  if (typeof src !== "string" || !src.trim()) return false;
+  if (RASTER_DATA_URL_RE.test(src)) return true;
+  if (isSafeUploadSrc(src, dataDir)) return true;
+  return false;
+}
+
+function validateRenderResultImages(result: TypesetResult, dataDir: string = resolveDataDir()): void {
+  if (!result || typeof result !== "object") {
+    throw new RangeError("Invalid render result");
+  }
+  const checkSrc = (src: unknown) => {
+    if (!isTrustedServerImageSrc(src, dataDir)) {
+      throw new RangeError("Untrusted image source in render result");
+    }
+  };
+  if (Array.isArray(result.pages)) {
+    for (const page of result.pages) {
+      if (Array.isArray(page?.images)) {
+        for (const image of page.images) {
+          checkSrc(image?.src);
+        }
+      }
+    }
+  }
+  if (Array.isArray(result.config?.images)) {
+    for (const image of result.config.images) {
+      checkSrc(image?.src);
+    }
+  }
+  const coverTheme = result.config?.coverTheme;
+  if (coverTheme?.background?.image) {
+    checkSrc(coverTheme.background.image.src);
+  }
+  if (coverTheme?.decoration?.image) {
+    checkSrc(coverTheme.decoration.image.src);
+  }
+}
 
 export const renderRouter = new Hono();
 renderRouter.onError((error, c) => {
@@ -33,6 +79,7 @@ export function resolveTypesetResult(body: RenderRequestBody): {
   result: TypesetResult;
 } {
   if (body.result) {
+    validateRenderResultImages(body.result);
     return {
       templateId: body.result.config?.id,
       templateName: body.result.config?.name,
@@ -120,7 +167,13 @@ renderRouter.post("/png", async (c) => {
     return c.json({ ok: false, error: "No page available to render" }, 404);
   }
 
-  const pngBuffer = await renderPageToPng(targetPage, result.canvasSpec, result.config, result.pageCount);
+  const pngBuffer = await renderPageToPng(
+    targetPage,
+    result.canvasSpec,
+    result.config,
+    result.pageCount,
+    SERVER_IMAGE_OPTIONS,
+  );
   return new Response(new Uint8Array(pngBuffer), {
     status: 200,
     headers: {
@@ -136,7 +189,7 @@ renderRouter.post("/png", async (c) => {
 renderRouter.post("/export", async (c) => {
   const body = await c.req.json<RenderRequestBody>();
   const { result } = resolveTypesetResult(body);
-  const pngOutputs = await renderTypesetResultToPngs(result);
+  const pngOutputs = await renderTypesetResultToPngs(result, SERVER_IMAGE_OPTIONS);
 
   return c.json({
     ok: true,

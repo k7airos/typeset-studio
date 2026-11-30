@@ -251,7 +251,8 @@ it("uses selected/default Studio templates and produces identical fixed assets l
   const context = canvas.getContext("2d");
   context.fillStyle = "#ff0000";
   context.fillRect(0, 0, 20, 20);
-  await writeFile(source, canvas.toBuffer("image/png"));
+  const sourceBytes = canvas.toBuffer("image/png");
+  await writeFile(source, sourceBytes);
   context.fillStyle = "#00ff00";
   context.fillRect(0, 0, 20, 20);
   await writeFile(replacement, canvas.toBuffer("image/png"));
@@ -263,8 +264,13 @@ it("uses selected/default Studio templates and produces identical fixed assets l
   const previousDefault = getSlotDefaultTemplateId("newspic_cover", "fixed-test");
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (request) => app.fetch(request) });
   try {
+    const uploadForm = new FormData();
+    uploadForm.append("file", new File([new Uint8Array(sourceBytes)], "background.png", { type: "image/png" }));
+    const uploadRes = await app.request("/api/upload", { method: "POST", headers: { "x-admin-key": getOrGenerateAdminKey() }, body: uploadForm });
+    expect(uploadRes.status).toBe(200);
+    const uploadedSrc = (await uploadRes.json()).url as string;
     const saved = await app.request("/api/templates", { method: "POST", headers, body: JSON.stringify({
-      ...config, id: templateId, images: [{ id: "bg", src: source, alt: "", templateAssetKey: "background", repeatEveryPage: true,
+      ...config, id: templateId, images: [{ id: "bg", src: uploadedSrc, alt: "", templateAssetKey: "background", repeatEveryPage: true,
         isAbsolute: true, x: -100, y: -100, width: 1080, height: 1080, zIndex: 0, borderRadius: 0 }],
     }) });
     expect(saved.status).toBe(200);
@@ -285,7 +291,7 @@ it("uses selected/default Studio templates and produces identical fixed assets l
     expect(readFileSync(remote.assets[0].path).equals(readFileSync(local.assets[0].path))).toBe(true);
     expect(remote.pages[0]).toEqual({ page: 1, imageCount: 0, imageSources: [] });
     const resolved = await (await app.request(`/api/templates/${templateId}`, { headers })).json();
-    expect(resolved.template.images[0].src).toBe(source);
+    expect(resolved.template.images[0].src).toBe(uploadedSrc);
     const unknown = { ...selected, templateImageOverrides: { cover: { missing: replacement } } };
     await expect(typesetStudioAdapter.render(unknown)).rejects.toThrow("未知模板素材");
     await expect(typesetStudioAdapter.render({ ...selected,

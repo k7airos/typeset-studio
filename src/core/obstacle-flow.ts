@@ -5,6 +5,7 @@ import {
   prepareRichInline,
   type RichInlineCursor,
 } from "./pretext";
+import { resolveCanvasFont } from "./canvas-draw";
 import { FlowBlock, FlowImage, FlowLine, FlowPage, InlineTextRun, ResolvedFlowImage } from "./types";
 import { resolveImagePlacement } from "./image-layout";
 
@@ -12,7 +13,8 @@ const START: RichInlineCursor = { itemIndex: 0, segmentIndex: 0, graphemeIndex: 
 
 function runFont(font: string, run: InlineTextRun): string {
   const weighted = run.bold ? font.replace(/^\d+\s+/, "700 ") : font;
-  return run.italic ? "italic " + weighted : weighted;
+  const styled = run.italic ? "italic " + weighted : weighted;
+  return typeof document === "undefined" ? resolveCanvasFont(styled, true) : styled;
 }
 
 function compareCursor(a: RichInlineCursor, b: RichInlineCursor): number {

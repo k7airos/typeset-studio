@@ -1,8 +1,15 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { extname, join } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { delimiter, dirname, join, parse, resolve } from "node:path";
 import type { FlowImage, PipelineCoverTheme } from "./core/types";
 import type { RenderRequestBody } from "./server/routes/render";
 import { normalizeArticleCoverTitle } from "./core/article-cover";
+import { resolveDataDir } from "./core/data-dir";
+import {
+  detectRasterImageMime,
+  RASTER_DATA_URL_RE,
+  resolveContainedRealPath,
+} from "./core/image-magic";
 
 // ── Typeset Studio & zzhub-pipeline compatible types ──────────────
 
@@ -149,6 +156,29 @@ function mapBodyImages(
 // 配置远程地址后，由独立服务负责图片渲染。
 const remoteStudioUrl = () => process.env.TYPESET_STUDIO_URL?.replace(/\/$/, "");
 
+// 计算远程上传允许的本地素材根目录（outputDir、非系统根的父目录、dataDir、显式白名单）。
+function resolveTransferAllowedRoots(outputDir: string): string[] {
+  const roots = new Set<string>();
+  const resolvedOut = resolve(outputDir);
+  roots.add(resolvedOut);
+
+  const parentOut = dirname(resolvedOut);
+  const blockedParents = new Set([parse(parentOut).root, resolve(tmpdir()), resolve(homedir())]);
+  if (parentOut && parentOut !== resolvedOut && !blockedParents.has(resolve(parentOut))) {
+    roots.add(parentOut);
+  }
+
+  roots.add(resolve(resolveDataDir()));
+
+  if (process.env.TYPESET_ALLOWED_ASSET_DIRS) {
+    for (const raw of process.env.TYPESET_ALLOWED_ASSET_DIRS.split(delimiter)) {
+      const trimmed = raw.trim();
+      if (trimmed) roots.add(resolve(trimmed));
+    }
+  }
+  return Array.from(roots);
+}
+
 // 下载远程生成的页面，并写入流水线输出目录。
 async function renderRemoteBatch(
   studioUrl: string,
@@ -160,11 +190,29 @@ async function renderRemoteBatch(
   // 远程进程无法读取客户端文件，发送图片字节并保留来源摘要映射。
   const sources = new Map<string, string>();
   const originalImages = new Map([...(body.config?.images || []), ...(body.images || [])].map((image) => [image.id, image.src]));
+  const allowedRoots = resolveTransferAllowedRoots(outputDir);
   const transfer = async (src: string) => {
-    if (/^(https?:|data:)/i.test(src) || src.startsWith("/uploads/")) return src;
-    const bytes = await readFile(src);
-    const mime = ({ ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".svg": "image/svg+xml", ".webp": "image/webp", ".gif": "image/gif" } as Record<string, string>)[extname(src).toLowerCase()] || "image/png";
-    const dataUrl = `data:${mime};base64,${bytes.toString("base64")}`;
+    if (/^https?:\/\//i.test(src) || src.startsWith("/uploads/")) return src;
+    if (/^data:/i.test(src)) {
+      if (!RASTER_DATA_URL_RE.test(src)) {
+        throw new RangeError("Only raster base64 data URLs are allowed");
+      }
+      return src;
+    }
+    let containedPath: string | null = null;
+    for (const root of allowedRoots) {
+      containedPath = resolveContainedRealPath(src, root, false);
+      if (containedPath) break;
+    }
+    if (!containedPath) {
+      throw new RangeError(`Image path is outside allowed asset directories or does not exist: ${src}`);
+    }
+    const bytes = await readFile(containedPath);
+    const detectedMime = detectRasterImageMime(bytes);
+    if (!detectedMime) {
+      throw new RangeError(`Unsupported or invalid raster image bytes: ${src}`);
+    }
+    const dataUrl = `data:${detectedMime};base64,${bytes.toString("base64")}`;
     sources.set(dataUrl, src);
     return dataUrl;
   };
