@@ -234,4 +234,21 @@ describe("typeset CLI", () => {
       expect(JSON.parse(valRes.stdout).ok).toBe(true);
     }
   });
+
+  it("scaffolds centered poster defaults when init is called with --slot newspic_cover", () => {
+    const outFile = join(workDir, "newspic-cover-init.json");
+    const initRes = runCliSubprocess(["init", "--out", outFile, "--slot", "newspic_cover"]);
+    expect(initRes.exitCode).toBe(0);
+    const written = JSON.parse(readFileSync(outFile, "utf-8"));
+    expect(written.slot).toBe("newspic_cover");
+    expect(written.aspectRatio).toBe("longform-3-4");
+    expect(written.algorithm.verticalAlign).toBe("center");
+    expect(written.algorithm.textAlign).toBe("center");
+    expect(written.algorithm.baseFontSize).toBeGreaterThanOrEqual(56);
+    expect(written.chrome.showFooter).toBe(false);
+
+    const valRes = runCliSubprocess(["validate", "--file", outFile]);
+    expect(valRes.exitCode).toBe(0);
+    expect(JSON.parse(valRes.stdout).ok).toBe(true);
+  });
 });

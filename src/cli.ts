@@ -198,6 +198,7 @@ async function cmdInit(parsed: ParsedArgs): Promise<void> {
 
   const presetId = getFlag(parsed, "preset");
   const slotFlag = getFlag(parsed, "slot");
+  const validatedSlot = slotFlag ? assertValidTemplateSlot(slotFlag) : undefined;
   const aspectFlag = getFlag(parsed, "aspect-ratio");
   const idFlag = getFlag(parsed, "id");
   const nameFlag = getFlag(parsed, "name");
@@ -221,12 +222,12 @@ async function cmdInit(parsed: ParsedArgs): Promise<void> {
         throw new RangeError(`Invalid --aspect-ratio '${aspectFlag}'. Allowed: ${VALID_ASPECT_RATIOS.join(", ")}`);
       }
       aspectRatio = aspectFlag as AspectRatioType;
-    } else if (slotFlag === "article_cover") {
+    } else if (validatedSlot === "article_cover") {
       aspectRatio = "wechat-cover-2.35";
     } else {
       aspectRatio = "longform-3-4";
     }
-    config = getDefaultConfig(aspectRatio);
+    config = getDefaultConfig(aspectRatio, validatedSlot);
   }
 
   if (aspectFlag) {
@@ -236,8 +237,8 @@ async function cmdInit(parsed: ParsedArgs): Promise<void> {
     config.aspectRatio = aspectFlag as AspectRatioType;
   }
 
-  if (slotFlag) {
-    config.slot = assertValidTemplateSlot(slotFlag);
+  if (validatedSlot) {
+    config.slot = validatedSlot;
     if (config.slot === "article_cover" && !aspectFlag) {
       config.aspectRatio = "wechat-cover-2.35";
     }
@@ -397,6 +398,7 @@ async function cmdRender(parsed: ParsedArgs): Promise<void> {
     height: number;
     fillRatio: number;
     textBottom: number;
+    effectiveHeadingFont: string | null;
   }> = [];
 
   let firstCanvas: Canvas | null = null;
@@ -425,6 +427,7 @@ async function cmdRender(parsed: ParsedArgs): Promise<void> {
       height: result.canvasSpec.height,
       fillRatio: page.fillRatio,
       textBottom: page.textBottom,
+      effectiveHeadingFont: page.lines[0]?.font ?? null,
     });
   }
 

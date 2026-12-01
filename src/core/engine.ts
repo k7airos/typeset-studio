@@ -9,19 +9,26 @@ import {
   FlowBlock,
   FlowImage,
   FlowPage,
+  TemplateSlot,
   TypesetConfig,
   TypesetResult,
 } from "./types";
 
-export function getDefaultConfig(aspectRatio: TypesetConfig["aspectRatio"] = "longform-3-4"): TypesetConfig {
+export function getDefaultConfig(
+  aspectRatio: TypesetConfig["aspectRatio"] = "longform-3-4",
+  slot?: TemplateSlot,
+): TypesetConfig {
   const spec = getCanvasSpec(aspectRatio);
-  const isCover = aspectRatio === "wechat-cover-2.35";
+  const isArticleCover = aspectRatio === "wechat-cover-2.35" || slot === "article_cover";
+  const isNewspicCover = slot === "newspic_cover";
+  const isCover = isArticleCover || isNewspicCover;
   const isSquare = aspectRatio === "square-1-1";
 
-  // Default font sizing based on canvas width
-  const baseSize =
-    aspectRatio === "wechat-cover-2.35"
-      ? 56
+  // Default font sizing based on canvas width and slot semantics
+  const baseSize = isArticleCover
+    ? 66
+    : isNewspicCover
+      ? 58
       : aspectRatio === "wide-16-9"
         ? 44
         : aspectRatio === "square-1-1"
@@ -33,16 +40,18 @@ export function getDefaultConfig(aspectRatio: TypesetConfig["aspectRatio"] = "lo
     aspectRatio,
     algorithm: {
       baseFontSize: baseSize,
-      scaleRatio: isCover ? 1.35 : 1.25,
-      lineHeightMultiplier: 1.45,
+      scaleRatio: isArticleCover ? 1.38 : isNewspicCover ? 1.36 : 1.25,
+      lineHeightMultiplier: isCover ? 1.3 : 1.45,
       obstacleGap: 24,
       targetFillRatio: 0.8,
       contentBottomGap: isCover ? 0 : 20,
       textAlign: isCover || isSquare ? "center" : "left",
       verticalAlign: isCover || isSquare ? "center" : "top",
-      safeArea: isCover
-        ? { top: 40, right: 60, bottom: 40, left: 60 }
-        : spec.defaultSafeArea,
+      safeArea: isArticleCover
+        ? { top: 100, right: 1120, bottom: 100, left: 140 }
+        : isNewspicCover
+          ? { top: 140, right: 88, bottom: 140, left: 88 }
+          : spec.defaultSafeArea,
     },
     theme: {
       bgColor: "#ffffff",
@@ -118,8 +127,8 @@ export function runTypeset(params: {
   }
 
   // 自动分页和手动分页共用相同的文字块样式。
-  const createFlowBlocks = (text: string): FlowBlock[] => parseContentBlocks(text).map((block) => ({
-    ...blockStyles[block.kind],
+  const createFlowBlocks = (text: string, styles = blockStyles): FlowBlock[] => parseContentBlocks(text).map((block) => ({
+    ...styles[block.kind],
     kind: block.kind,
     text: block.text,
     runs: parseInlineRuns(block.text, highlightWords).map((run) => ({
@@ -164,9 +173,7 @@ export function runTypeset(params: {
     }
   } else {
     // Single page or auto-flowing pagination
-    const flowBlocks = createFlowBlocks(markdown);
-
-    pages = paginateBlocks(flowBlocks, stageWidth, stageHeight, contentImages, {
+    const singlePageOptions = {
       obstacleGap: config.algorithm.obstacleGap,
       pageImageLimit: config.aspectRatio === "longform-3-4" ? 2 : 1,
       textAlign: config.algorithm.textAlign,
@@ -174,7 +181,85 @@ export function runTypeset(params: {
       targetFillRatio: config.algorithm.targetFillRatio,
       pageFillRatios,
       templateImages,
-    });
+    };
+
+    // 无描述纯标题封面自适应放大：在安全区内挑选不溢出且视觉饱满的最大标题字号。
+    const isCoverCanvas =
+      config.aspectRatio === "wechat-cover-2.35" ||
+      config.slot === "article_cover" ||
+      config.slot === "newspic_cover";
+    const parsedSingleBlocks = parseContentBlocks(markdown);
+    const isTitleOnlyCover =
+      !config.coverTheme &&
+      isCoverCanvas &&
+      minPages <= 1 &&
+      parsedSingleBlocks.length > 0 &&
+      parsedSingleBlocks.every((b) => b.kind === "heading" || b.kind === "subheading" || b.kind === "minor-heading");
+
+    let boostedPages: FlowPage[] | null = null;
+    if (isTitleOnlyCover) {
+      const isPortraitCover = isCoverCanvas && stageHeight >= stageWidth * 0.85;
+      const maxH1 = isPortraitCover
+        ? Math.min(240, Math.floor(stageWidth * 0.27), Math.floor(stageHeight * 0.30))
+        : Math.min(260, Math.floor(stageHeight * 0.44));
+      const maxLines = isPortraitCover ? 5 : 3;
+      const maxFill = Math.min(isPortraitCover ? 0.84 : 0.82, Math.max(0.72, config.algorithm.targetFillRatio));
+      const multipliers = isPortraitCover
+        ? [2.25, 2.05, 1.90, 1.75, 1.65, 1.55, 1.45, 1.38, 1.30, 1.22, 1.15, 1.08, 1.0]
+        : [1.65, 1.55, 1.45, 1.38, 1.30, 1.22, 1.15, 1.08, 1.0];
+      const boostedLineHeight = Math.min(config.algorithm.lineHeightMultiplier, isPortraitCover ? 1.22 : 1.25);
+
+      let orphanFallback: { pages: FlowPage[]; mult: number } | null = null;
+      for (const mult of multipliers) {
+        if (mult <= 1.0) break;
+        // 避免为了消孤字而过度缩小字号（最多降档 15%）。
+        if (orphanFallback && mult < orphanFallback.mult * 0.85) break;
+        const candidateBase = config.algorithm.baseFontSize * mult;
+        const candidateH1 = Math.round(candidateBase * Math.pow(config.algorithm.scaleRatio, 3));
+        if (candidateH1 > maxH1) continue;
+        const candidateStyles = computeBlockStyles({
+          baseFontSize: candidateBase,
+          scaleRatio: config.algorithm.scaleRatio,
+          lineHeightMultiplier: boostedLineHeight,
+          headingFont: config.typography.headingFont,
+          bodyFont: config.typography.bodyFont,
+        });
+        const candidatePages = paginateBlocks(
+          createFlowBlocks(markdown, candidateStyles),
+          stageWidth,
+          stageHeight,
+          contentImages,
+          singlePageOptions,
+        );
+        const firstPage = candidatePages[0];
+        if (
+          candidatePages.length === 1 &&
+          firstPage &&
+          firstPage.lines.length <= maxLines &&
+          firstPage.fillRatio <= maxFill
+        ) {
+          const lastLineLen = firstPage.lines[firstPage.lines.length - 1]?.text.trim().length ?? 0;
+          const hasOrphanLastLine = firstPage.lines.length >= 2 && lastLineLen === 1;
+          if (!hasOrphanLastLine) {
+            boostedPages = candidatePages;
+            break;
+          }
+          if (!orphanFallback) {
+            orphanFallback = { pages: candidatePages, mult };
+          }
+        }
+      }
+      if (!boostedPages && orphanFallback) {
+        boostedPages = orphanFallback.pages;
+      }
+    }
+
+    if (boostedPages) {
+      pages = boostedPages;
+    } else {
+      const flowBlocks = createFlowBlocks(markdown);
+      pages = paginateBlocks(flowBlocks, stageWidth, stageHeight, contentImages, singlePageOptions);
+    }
   }
 
   // 少页约束通过缩短每页文字区分配正文，无法分配时明确报错。

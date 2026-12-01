@@ -82,11 +82,16 @@ describe("template-store & validator/linter", () => {
   });
 
   it("supports assetPolicy options on validateTypesetTemplateConfig and lints dual-crop safe zone", () => {
+    const baseCover = getDefaultConfig("wechat-cover-2.35");
     const cover = {
-      ...getDefaultConfig("wechat-cover-2.35"),
+      ...baseCover,
       id: "tpl_cover_lint",
       name: "Cover Lint",
       slot: "article_cover" as const,
+      algorithm: {
+        ...baseCover.algorithm,
+        safeArea: { top: 100, right: 140, bottom: 100, left: 140 },
+      },
       images: [
         { id: "bg", src: "/uploads/cover.png", alt: "cover" },
       ],

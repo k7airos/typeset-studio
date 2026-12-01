@@ -9,7 +9,7 @@ export const CANVAS_SPECS: Record<AspectRatioType, CanvasSpec> = {
     width: 3350,
     height: 1000,
     description: "微信文章封面原图 (3.35:1)：左侧 2.35:1 大图，右侧 1:1 小图",
-    defaultSafeArea: { top: 120, right: 140, bottom: 120, left: 140 },
+    defaultSafeArea: { top: 100, right: 1120, bottom: 100, left: 140 },
   },
   "longform-3-4": {
     id: "longform-3-4",

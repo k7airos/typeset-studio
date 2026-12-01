@@ -58,7 +58,12 @@ export function resolveTypesetRenderConfig(body: TypesetConfigRequest) {
     if (id) baseConfig = findTemplateByKeyOrName(id);
     if (baseConfig) source = "global-default";
   }
-  if (!baseConfig) baseConfig = getDefaultConfig(slot === "article_cover" || body.route === "wechat-article" ? "wechat-cover-2.35" : "longform-3-4");
+  if (!baseConfig) {
+    baseConfig = getDefaultConfig(
+      slot === "article_cover" || body.route === "wechat-article" ? "wechat-cover-2.35" : "longform-3-4",
+      slot,
+    );
+  }
 
   const overrides = body.preserveTemplateStyle && baseConfig.id ? {} : body.config;
   const config: TypesetConfig = {
